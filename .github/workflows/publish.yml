@@ -216,3 +216,19 @@ jobs:
           bash scripts/open-review-pr.sh packs \
             "chore(packs): review signed pack registry" \
             "Signed and read back by the main-branch publisher. Review exact bytes, permissions and revocations before queueing; a signature alone is not approval."
+      - name: Queue a validity-window-only renewal
+        # Only a renewal whose diff is the validity window and its signature is
+        # queued here; every other publication waits for a person. Failure to
+        # queue leaves the pull request open for a person and does not fail the run.
+        env:
+          GH_TOKEN: ${{ steps.review-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main
+          if ! python3 scripts/check-window-only-renewal.py origin/main; then
+            exit 0
+          fi
+          branch="automation/packs-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          id="$(gh pr view "$branch" --json id --jq .id)"
+          gh api graphql -f query='mutation($id: ID!) { enqueuePullRequest(input: {pullRequestId: $id}) { mergeQueueEntry { id } } }' \
+            -f id="$id" || echo "warning: could not queue the renewal; a person must merge it" >&2
