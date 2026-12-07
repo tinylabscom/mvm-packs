@@ -229,6 +229,13 @@ jobs:
             exit 0
           fi
           branch="automation/packs-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          id="$(gh pr view "$branch" --json id --jq .id)"
-          gh api graphql -f query='mutation($id: ID!) { enqueuePullRequest(input: {pullRequestId: $id}) { mergeQueueEntry { id } } }' \
-            -f id="$id" || echo "warning: could not queue the renewal; a person must merge it" >&2
+          head="$(git rev-parse HEAD)"
+          # Queue only the commit the gate checked, and only a same-repository branch.
+          pr="$(gh pr view "$branch" --json id,headRefOid,isCrossRepository)" || { echo "warning: cannot read the pull request; a person must merge it" >&2; exit 0; }
+          if [ "$(jq -r .headRefOid <<<"$pr")" != "$head" ] || [ "$(jq -r .isCrossRepository <<<"$pr")" != false ]; then
+            echo "warning: pull request head is not the checked commit; a person must merge it" >&2
+            exit 0
+          fi
+          id="$(jq -r .id <<<"$pr")"
+          gh api graphql -f query='mutation($id: ID!, $oid: GitObjectID!) { enqueuePullRequest(input: {pullRequestId: $id, expectedHeadOid: $oid}) { mergeQueueEntry { id } } }' \
+            -f id="$id" -f oid="$head" || echo "warning: could not queue the renewal; a person must merge it" >&2
