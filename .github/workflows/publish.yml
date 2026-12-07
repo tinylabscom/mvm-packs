@@ -237,5 +237,12 @@ jobs:
             exit 0
           fi
           id="$(jq -r .id <<<"$pr")"
-          gh api graphql -f query='mutation($id: ID!, $oid: GitObjectID!) { enqueuePullRequest(input: {pullRequestId: $id, expectedHeadOid: $oid}) { mergeQueueEntry { id } } }' \
-            -f id="$id" -f oid="$head" || echo "warning: could not queue the renewal; a person must merge it" >&2
+          # The queue refuses a pull request until its required check has finished, so retry.
+          for _ in $(seq 1 40); do
+            if gh api graphql -f query='mutation($id: ID!, $oid: GitObjectID!) { enqueuePullRequest(input: {pullRequestId: $id, expectedHeadOid: $oid}) { mergeQueueEntry { id } } }' \
+              -f id="$id" -f oid="$head"; then
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "warning: could not queue the renewal; a person must merge it" >&2
